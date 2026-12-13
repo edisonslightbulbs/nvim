@@ -1,0 +1,213 @@
+{
+  "author doc": {
+    "prefix": "adoc",
+    "body": [
+      "/**",
+      " * @author    : ZEISS IQSX",
+      " * @contact   : everett.mthunzi[@]zeiss.com",
+      " * @license   : Proprietary License",
+      " * @date      : ${1:02 Jun. 2022}",
+      " * @version   : ${2:0.2} Beta",
+      " * @status    : Production",
+      " */"
+    ],
+    "description": "author doc"
+  },
+  "class doc": {
+    "prefix": "cdoc",
+    "body": [
+      "/**",
+      " * @class ${1:class name}",
+      " *",
+      " * @brief",
+      " *   ${2:a brief description}",
+      " *",
+      " * @description",
+      " *   ${3:a detailed description}",
+      " *",
+      " * @rationale",
+      " *   ${4:rationale}",
+      " *",
+      " * @resource",
+      " *   <${5:ref}>",
+      " *",
+      " * @notes",
+      " *   @version: 1.2",
+      " *   @author : Everett",
+      " *   @date: ${6:date & time }",
+      " */"
+    ],
+    "description": "class doc"
+  },
+  "method doc": {
+    "prefix": "mdoc",
+    "body": [
+      "/**",
+      " * @method ${1:method}",
+      " *",
+      " * @brief",
+      " *   ${2:a brief description}",
+      " *",
+      " * @${3:param}",
+      " *   ${4:description}",
+      " *",
+      " * @${5:ret}",
+      " *   ${6:description}",
+      " */"
+    ],
+    "description": "method doc"
+  },
+  "include shared": {
+    "prefix": "Inc",
+    "body": [
+      "#include <${1:lib}>"
+    ],
+    "description": "include shared library"
+  },
+  "include relative": {
+    "prefix": "inc",
+    "body": [
+      "#include \"${1:lib}\""
+    ],
+    "description": "include relative library"
+  },
+  "include guard": {
+    "prefix": "head",
+    "body": [
+      "#ifndef ${1: GUARD_H}",
+      "#define $1",
+      "${0}",
+      "#endif // $1 "
+    ],
+    "description": "include guard"
+  },
+  "calloc": {
+    "prefix": "clc",
+    "body": [
+      "${1:ptr} = (${2:type}*) calloc(${3:size}, sizeof($2))"
+    ],
+    "description": "memory allocation"
+  },
+  "malloc": {
+    "prefix": "mlc",
+    "body": [
+      "${1:ptr} = (${2:type}*) malloc(sizeof($2))"
+    ],
+    "description": "memory allocation"
+  },
+  "realloc": {
+    "prefix": "rlc",
+    "body": [
+      "${1:ptr} = realloc($1, ${2:size} * sizeof(${3:type}))"
+    ],
+    "description": "memory allocation"
+  },
+  "todo": {
+    "prefix": "todo",
+    "body": [
+      "/**",
+      " * todo: ${1:todo}",
+      " * date: ${2:date}",
+      " */"
+    ],
+    "description": "todo note"
+  },
+  "ref": {
+    "prefix": "ref",
+    "body": [
+      "/**",
+      " * ${1:implementation}",
+      " * see:",
+      " * ${2:reference}",
+      " * date: ${3:date}",
+      " */"
+    ],
+    "description": "reference note"
+  },
+  "block doc": {
+    "prefix": "bdoc",
+    "body": [
+      "/** ${1:Block title}:",
+      " *  ${2:Block description}",
+      " */"
+    ],
+    "description": "block comment"
+  },
+  "to string": {
+    "prefix": "tos",
+    "body": [
+      "std::to_string(${1:int})"
+    ],
+    "description": "to string"
+  },
+  "to int": {
+    "prefix": "toi",
+    "body": [
+      "std::stoi(${1:str})"
+    ],
+    "description": "to integer"
+  },
+  "to long": {
+    "prefix": "tol",
+    "body": [
+      "std::stol(${1:str})"
+    ],
+    "description": "to integer"
+  },
+  "std string": {
+    "prefix": "str",
+    "body": [
+      "std::string ${1:str}"
+    ],
+    "description": "std string"
+  },
+  "std vector": {
+    "prefix": "vec",
+    "body": [
+      "std::vector<${1:vector}>"
+    ],
+    "description": "std vector"
+  },
+  "std array": {
+    "prefix": "arr",
+    "body": [
+      "std::array<${1:array}>"
+    ],
+    "description": "std array"
+  },
+  "std stack": {
+    "prefix": "stk",
+    "body": [
+      "std::stack<${1:stack}>"
+    ],
+    "description": "std stack"
+  },
+  "std map": {
+    "prefix": "map",
+    "body": [
+      "std::map<${1:key}, ${2:value}>"
+    ],
+    "description": "std map"
+  },
+  "std unordered map": {
+    "prefix": "umap",
+    "body": [
+      "std::unordered_map<${1:key}, ${2:value}>"
+    ],
+    "description": "std (unordered) map"
+  },
+  "std shared ptr": {
+    "prefix": "s_",
+    "body": [
+      "std::shared_ptr<${1:var}>"
+    ],
+    "description": "std shared ptr"
+  },
+  "std make shared ptr": {
+    "prefix": "mks_",
+    "body": [
+      "std::make_shared<${1:var}>"
+    ],
+    "description": "std make shared ptr"
+  }
+}
