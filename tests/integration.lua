@@ -304,20 +304,22 @@ if vim.fn.has("win32") == 0 then
 			vim.o.mouse = "n"
 			term:open()
 			assert(vim.o.mouse == "a" and not vim.wo.wrap)
-			vim.wait(200)
-			vim.cmd.stopinsert()
 			local callback, row
+			assert(vim.wait(3000, function()
+				for i, line in ipairs(vim.api.nvim_buf_get_lines(term.bufnr, 0, -1, false)) do
+					if line:find("alpha βeta gamma", 1, true) then
+						row = i
+						return true
+					end
+				end
+			end, 20), "Terminal fixture did not produce its UTF-8 output")
+			vim.cmd.stopinsert()
 			for _, map in ipairs(vim.api.nvim_buf_get_keymap(term.bufnr, "x")) do
 				if map.lhs == "y" then
 					callback = map.callback
 				end
 			end
-			for i, line in ipairs(vim.api.nvim_buf_get_lines(term.bufnr, 0, -1, false)) do
-				if line:find("alpha", 1, true) then
-					row = i
-				end
-			end
-			assert(callback and row)
+			assert(callback, "Terminal clipboard mapping is missing")
 			vim.api.nvim_win_set_cursor(0, { row, 6 })
 			vim.cmd.normal({ args = { "v3l" }, bang = true })
 			callback()
