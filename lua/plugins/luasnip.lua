@@ -11,5 +11,5 @@ local loader = require("luasnip.loaders.from_vscode")
 -- load cpp snippets from rafamadriz/friendly-snippets
 loader.lazy_load()
 
--- load custom snippets
-loader.lazy_load({ paths = { config.path.snippets } })
+-- Prefer custom snippets when they share triggers with friendly-snippets.
+loader.lazy_load({ paths = { config.path.snippets }, default_priority = 2000 })

@@ -392,6 +392,15 @@ test("Markdown rendering and custom snippets load", function()
 		end),
 		"Custom Markdown snippets missing"
 	)
+	open("link.md", { "link " })
+	vim.api.nvim_win_set_cursor(0, { 1, 4 })
+	local expanded = require("luasnip").expand({
+		jump_into_func = function(snippet)
+			return snippet.insert_nodes[0]
+		end,
+	})
+	assert(expanded, "The Markdown link trigger did not expand")
+	assert(vim.fn.getline(1) == "[description](link) ", "The Markdown link trigger must expand the custom snippet")
 end)
 
 test("deferred rendering and plugin callbacks", function()
