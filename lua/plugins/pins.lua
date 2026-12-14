@@ -88,6 +88,24 @@ local function normalized_origin(value)
 	return value:gsub("/+$", ""):gsub("%.git$", "")
 end
 
+local jsregexp_outputs = {
+	["cutils.o"] = true,
+	["jsregexp.o"] = true,
+	["libregexp.o"] = true,
+	["libunicode.o"] = true,
+	["jsregexp.so"] = true,
+}
+
+local function is_luasnip_build_output(path, line)
+	-- Git may leave ignored build outputs behind when changing submodule versions.
+	local relative, filename = line:match("^%?%? (deps/jsregexp%d*/([%w]+%.[%w]+))$")
+	if not jsregexp_outputs[filename] then
+		return false
+	end
+	local entry = stat(vim.fs.joinpath(path, relative))
+	return entry and entry.type == "file"
+end
+
 local function verify_checkout(path, url)
 	local entry = stat(path)
 	assert(
@@ -104,6 +122,7 @@ local function verify_checkout(path, url)
 	local status = git(path, { "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none" })
 	for _, line in ipairs(vim.split(status, "\n", { plain = true, trimempty = true })) do
 		local generated = line == "?? doc/tags"
+			or (url == "https://github.com/L3MON4D3/LuaSnip.git" and is_luasnip_build_output(path, line))
 			or (
 				url == "https://github.com/nvim-treesitter/nvim-treesitter.git"
 				and (line:match("^%?%? parser/[%w_]+%.so$") or line:match("^%?%? parser%-info/[%w_]+%.revision$"))
