@@ -7,6 +7,7 @@ local root = vim.fs.joinpath(data, "lazy")
 local state = vim.fs.joinpath(vim.fn.stdpath("state"), "lazy")
 local authored_lock = vim.fs.joinpath(vim.fn.stdpath("config"), "lazy-lock.json")
 local setup_lock = vim.fs.joinpath(data, ".lazy-setup")
+local luasnip_build_receipt = vim.fs.joinpath(data, "lazy-builds", "LuaSnip")
 local uncertain_command = false
 local native_error
 local native_lease
@@ -213,15 +214,31 @@ local function authored_sources(specs, sources)
 end
 
 local function luasnip_artifacts(path)
-	return vim.fn.filereadable(vim.fs.joinpath(path, "lua", "luasnip-jsregexp.lua")) == 1
+	local installed = vim.fs.joinpath(path, "lua", "luasnip-jsregexp.lua")
+	local source = vim.fs.joinpath(path, "deps", "jsregexp", "jsregexp.lua")
+	return vim.fn.filereadable(installed) == 1
+		and vim.fn.filereadable(source) == 1
 		and vim.fn.filereadable(vim.fs.joinpath(path, "deps", "luasnip-jsregexp.so")) == 1
+		and vim.deep_equal(vim.fn.readfile(installed, "b"), vim.fn.readfile(source, "b"))
 end
 
 function M.build_luasnip(plugin)
+	local revision = git(plugin.dir, { "rev-parse", "HEAD" })
+	vim.fn.mkdir(vim.fs.dirname(luasnip_build_receipt), "p")
+	-- Invalidate the previous receipt before replacing its artifacts.
+	assert(
+		vim.fn.writefile({ "incomplete" }, luasnip_build_receipt) == 0,
+		"Could not invalidate LuaSnip's build receipt"
+	)
 	-- Both bundled Makefiles build from deps/jsregexp* and take CFLAGS.
 	-- Relative paths avoid the unquoted absolute include path in the parent Makefile.
 	run(plugin.dir, { "make", "PROJECT_ROOT=.", "CFLAGS=-I../lua51_include -O2 -fPIC", "install_jsregexp" })
-	assert(luasnip_artifacts(plugin.dir), "LuaSnip's regex build did not produce both required artifacts")
+	assert(luasnip_artifacts(plugin.dir), "LuaSnip's regex build did not produce the expected artifacts")
+	assert(git(plugin.dir, { "rev-parse", "HEAD" }) == revision, "LuaSnip's checkout changed during its regex build")
+	assert(
+		vim.fn.writefile({ revision }, luasnip_build_receipt) == 0,
+		"Could not record LuaSnip's completed regex build"
+	)
 end
 
 local function prepare_build(name, spec, path, pin, offline)
@@ -229,18 +246,19 @@ local function prepare_build(name, spec, path, pin, offline)
 		return
 	end
 	assert(spec.build == M.build_luasnip, "Add a pinned preparation path for " .. name .. "'s build")
-	local receipts = vim.fs.joinpath(data, "lazy-builds")
-	local receipt = vim.fs.joinpath(receipts, name)
+	local recorded
+	if vim.fn.filereadable(luasnip_build_receipt) == 1 then
+		recorded = vim.fn.readfile(luasnip_build_receipt)[1] or ""
+	end
 	if offline then
-		assert(luasnip_artifacts(path), "LuaSnip's regex artifacts are missing from the provisioned profile")
+		assert(luasnip_artifacts(path), "LuaSnip's regex artifacts are missing or stale in the provisioned profile")
+		assert(not recorded or recorded == pin.commit, "LuaSnip's regex build does not match the provisioned checkout")
 		return
 	end
-	if vim.fn.filereadable(receipt) == 1 and vim.fn.readfile(receipt)[1] == pin.commit and luasnip_artifacts(path) then
+	if recorded == pin.commit and luasnip_artifacts(path) then
 		return
 	end
 	spec.build({ name = name, dir = path })
-	vim.fn.mkdir(receipts, "p")
-	assert(vim.fn.writefile({ pin.commit }, receipt) == 0, "Could not record completed build for " .. name)
 end
 
 function M.allow_native(event)
