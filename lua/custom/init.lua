@@ -74,6 +74,26 @@ vim.opt.whichwrap:append("<,>,[,],h,l")
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
 
+-- Neovim's extension checks may miss Objective-C without a preprocessor line.
+-- Leave ambiguous files and the explicit filetype_m override to Neovim.
+local objc_declarations = { interface = true, implementation = true, protocol = true }
+vim.filetype.add({
+	pattern = {
+		[".*%.mm?"] = function(path, buf)
+			local objc_only = vim.endswith(path, ".m")
+			if buf < 0 or (objc_only and vim.g.filetype_m) then
+				return
+			end
+			for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, 100, false)) do
+				local declaration = line:match("^%s*@(%a+)%s+[%a_]")
+				if objc_declarations[declaration] then
+					return objc_only and "objc" or "objcpp"
+				end
+			end
+		end,
+	},
+})
+
 -- setup undodir
 local undodir = vim.fs.joinpath(vim.fn.stdpath("state"), "undo")
 vim.fn.mkdir(undodir, "p", 448)
