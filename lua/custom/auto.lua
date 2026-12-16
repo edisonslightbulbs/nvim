@@ -88,7 +88,7 @@ vim.api.nvim_create_autocmd({ "BufEnter", "CursorMoved" }, {
 	end,
 })
 
--- save on text changes, buffer/window changes, command-line leave, and exit
+-- save on text changes, normal-mode movement, editing-context changes, and exit
 local autosave_enabled = true
 local autosave_timers = {}
 local autosave_interval = 750 -- ms
@@ -150,26 +150,26 @@ local function flush_autosave()
 end
 
 local autosave = vim.api.nvim_create_augroup("Autosave", { clear = true })
+vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP", "CursorHold", "CursorHoldI" }, {
+	pattern = { "*" },
+	group = autosave,
+	desc = "autosave changed buffers after editing pauses",
+	callback = function(args)
+		schedule_save_buffer(args.buf)
+	end,
+})
+
 vim.api.nvim_create_autocmd(
-	{ "TextChanged", "TextChangedI", "TextChangedP", "CursorMoved", "CursorHold", "CursorHoldI" },
+	{ "CursorMoved", "InsertLeave", "BufLeave", "WinLeave", "CmdlineLeave", "CmdwinLeave", "FocusLost" },
 	{
 		pattern = { "*" },
 		group = autosave,
-		desc = "autosave changed buffers after editing pauses",
+		desc = "autosave buffers on normal-mode movement or leaving editing contexts",
 		callback = function(args)
-			schedule_save_buffer(args.buf)
+			save_buffer(args.buf)
 		end,
 	}
 )
-
-vim.api.nvim_create_autocmd({ "InsertLeave", "BufLeave", "WinLeave", "CmdlineLeave", "CmdwinLeave", "FocusLost" }, {
-	pattern = { "*" },
-	group = autosave,
-	desc = "autosave buffers before leaving editing contexts",
-	callback = function(args)
-		save_buffer(args.buf)
-	end,
-})
 
 vim.api.nvim_create_autocmd({ "BufUnload", "BufDelete", "BufWipeout" }, {
 	pattern = { "*" },

@@ -16,10 +16,10 @@ local function time_key(time)
 	return time and (time.sec .. ":" .. time.nsec) or ""
 end
 
-local function file_state_key(stat)
+local function file_state_key(stat, omit_device)
 	return table.concat({
 		stat.type,
-		stat.dev,
+		omit_device and "" or stat.dev,
 		stat.ino,
 		stat.size,
 		stat.mode,
@@ -52,7 +52,10 @@ local function snapshot(path, stat)
 		return nil
 	end
 	local before = uv.fs_fstat(fd)
-	if before and file_state_key(before) == state.stamp then
+	-- Windows stat and fstat can report different volume-ID formats. Compare
+	-- devices within each API, not between path and handle metadata.
+	local omit_device = vim.fn.has("win32") == 1
+	if before and file_state_key(before, omit_device) == file_state_key(stat, omit_device) then
 		state.content = stat.size == 0 and "" or uv.fs_read(fd, stat.size, 0)
 	end
 	local after = uv.fs_fstat(fd)
@@ -63,7 +66,7 @@ local function snapshot(path, stat)
 		state.content == nil
 		or #state.content ~= stat.size
 		or not after
-		or file_state_key(after) ~= state.stamp
+		or file_state_key(after) ~= file_state_key(before)
 		or not current
 		or file_state_key(current) ~= state.stamp
 	then

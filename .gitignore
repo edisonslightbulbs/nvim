@@ -81,6 +81,7 @@
 !/spell/en.utf-8.spl
 !/spell/en.utf-8.sug
 !/spell/spellings.utf-8.add
+!/tests/autosave.lua
 !/tests/check.lua
 !/tests/integration.lua
 !/tests/run.lua
