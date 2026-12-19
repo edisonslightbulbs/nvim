@@ -13,7 +13,10 @@ local tools = {
 		package = "cmake-language-server",
 		version = "0.1.11",
 		module = "cmake_language_server.server",
-		dependency = { package = "pygls", version = "1.3.1" },
+		dependencies = {
+			{ package = "pygls", version = "1.3.1" },
+			{ package = "cmake", version = "4.5.1", command = "cmake" },
+		},
 	},
 }
 local configured = false
@@ -127,6 +130,9 @@ local function child_env(overrides)
 	env.UV_CACHE_DIR = vim.fs.joinpath(root, "cache")
 	env.UV_NO_CONFIG = "1"
 	env.UV_NO_MODIFY_PATH = "1"
+	if not env.UV_SYSTEM_CERTS and not env.UV_NATIVE_TLS then
+		env.UV_SYSTEM_CERTS = "true"
+	end
 	return env, inherited
 end
 
@@ -183,10 +189,10 @@ local function run(argv, options)
 		return nil, argv[1] .. " timed out or was interrupted", true
 	end
 	if code ~= 0 then
-		local detail = table.concat(stderr, "\n"):gsub("%s+$", "")
+		local detail = table.concat(stderr, "\n"):gsub("\r\n", "\n"):gsub("%s+$", "")
 		return nil, argv[1] .. " exited " .. tostring(code) .. ": " .. detail:sub(1, 2000)
 	end
-	return table.concat(stdout, "\n"):gsub("%s+$", "")
+	return table.concat(stdout, "\n"):gsub("\r\n", "\n"):gsub("%s+$", "")
 end
 
 local function native_python(path, expected_prefix)
@@ -308,6 +314,20 @@ local function tool_paths(name)
 	return spec, python, executable, environment
 end
 
+function M.tool_sibling(executable, name)
+	local launcher = fs.fs_realpath(executable)
+	local path = launcher and vim.fs.joinpath(vim.fs.dirname(launcher), name .. (M.is_windows() and ".exe" or ""))
+	local resolved = path and fs.fs_realpath(path)
+	if
+		resolved
+		and within(resolved, vim.fs.dirname(launcher))
+		and vim.fn.executable(path) == 1
+		and (not M.is_windows() or native_binary(path))
+	then
+		return path
+	end
+end
+
 function M.installed(name)
 	local spec, python, executable, environment = tool_paths(name)
 	if not spec or not safe_layout(name) or vim.fn.executable(executable) ~= 1 or not native_binary(python) then
@@ -342,9 +362,9 @@ function M.installed(name)
 		"check_distribution(sys.argv[2], sys.argv[3])",
 		"check_import(sys.argv[4])",
 		"if sys.argv[5]: check_import(sys.argv[5])",
-		"if len(sys.argv) > 6:",
-		"    check_distribution(sys.argv[6], sys.argv[7])",
-		"    check_import(sys.argv[6])",
+		"for i in range(6, len(sys.argv), 2):",
+		"    check_distribution(sys.argv[i], sys.argv[i + 1])",
+		"    check_import(sys.argv[i])",
 		"print(sys.platform)",
 		"print(sys.prefix)",
 		"print(sys.base_prefix)",
@@ -361,8 +381,11 @@ function M.installed(name)
 		spec.module,
 		spec.extra or "",
 	}
-	if spec.dependency then
-		vim.list_extend(argv, { spec.dependency.package, spec.dependency.version })
+	for _, dependency in ipairs(spec.dependencies or {}) do
+		if dependency.command and not M.tool_sibling(executable, dependency.command) then
+			return nil
+		end
+		vim.list_extend(argv, { dependency.package, dependency.version })
 	end
 	local output = run(argv)
 	if not output then
@@ -422,58 +445,50 @@ local function install_uv(lock)
 	if env.UV_OFFLINE and env.UV_OFFLINE ~= "0" and env.UV_OFFLINE:lower() ~= "false" then
 		return nil, "uv is missing and UV_OFFLINE forbids downloading its installer."
 	end
-	env.UV_UNMANAGED_INSTALL = destination
-	local installer = vim.fs.joinpath(lock, M.is_windows() and "install.ps1" or "install.sh")
-	local url = "https://astral.sh/uv/" .. uv_version .. (M.is_windows() and "/install.ps1" or "/install.sh")
-	local output, err, uncertain
 	if M.is_windows() then
-		local powershell = vim.fn.exepath("powershell.exe")
-		if not native_binary(powershell) then
-			return nil, "Native Windows PowerShell is required to bootstrap uv."
+		local uncertain
+		local ok, err = pcall(require("plugins.windows_tools").install_uv, root, function(cwd, argv)
+			local output, failure, unknown = run(argv, { cwd = cwd, env = env, timeout = 120000 })
+			uncertain = unknown
+			assert(output, failure)
+			return output
+		end)
+		if not ok then
+			return nil, err, uncertain
 		end
-		env.NVIM_UV_INSTALL_URL = url
-		env.NVIM_UV_INSTALLER = installer
-		output, err, uncertain = run({
-			powershell,
-			"-NoProfile",
-			"-NonInteractive",
-			"-Command",
-			"$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; "
-				.. "try { Invoke-WebRequest -UseBasicParsing -Uri $env:NVIM_UV_INSTALL_URL -OutFile $env:NVIM_UV_INSTALLER } "
-				.. "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
-		}, { env = env, timeout = 60000 })
-		if output then
-			output, err, uncertain = run(
-				{ powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", installer },
-				{ env = env, timeout = 60000 }
-			)
+		local executable = vim.fs.joinpath(destination, "uv.exe")
+		if not usable_uv(executable) then
+			return nil, "The uv archive did not produce a usable native executable: " .. executable
 		end
-	else
-		local curl, shell = vim.fn.exepath("curl"), vim.fn.exepath("sh")
-		if not native_binary(curl) or not native_binary(shell) then
-			return nil, "Native curl and sh are required to bootstrap uv."
-		end
-		output, err, uncertain = run({
-			curl,
-			"--fail",
-			"--show-error",
-			"--location",
-			"--proto",
-			"=https",
-			"--proto-redir",
-			"=https",
-			"--tlsv1.2",
-			"--connect-timeout",
-			"15",
-			"--max-time",
-			"55",
-			"--output",
-			installer,
-			url,
-		}, { env = env, timeout = 60000 })
-		if output then
-			output, err, uncertain = run({ shell, installer }, { env = env, timeout = 60000 })
-		end
+		return executable
+	end
+
+	env.UV_UNMANAGED_INSTALL = destination
+	local installer = vim.fs.joinpath(lock, "install.sh")
+	local curl, shell = vim.fn.exepath("curl"), vim.fn.exepath("sh")
+	if not native_binary(curl) or not native_binary(shell) then
+		return nil, "Native curl and sh are required to bootstrap uv."
+	end
+	local output, err, uncertain = run({
+		curl,
+		"--fail",
+		"--show-error",
+		"--location",
+		"--proto",
+		"=https",
+		"--proto-redir",
+		"=https",
+		"--tlsv1.2",
+		"--connect-timeout",
+		"15",
+		"--max-time",
+		"55",
+		"--output",
+		installer,
+		"https://astral.sh/uv/" .. uv_version .. "/install.sh",
+	}, { env = env, timeout = 60000 })
+	if output then
+		output, err, uncertain = run({ shell, installer }, { env = env, timeout = 60000 })
 	end
 	if not uncertain then
 		fs.fs_unlink(installer)
@@ -481,7 +496,7 @@ local function install_uv(lock)
 	if not output then
 		return nil, err, uncertain
 	end
-	local executable = vim.fs.joinpath(destination, M.is_windows() and "uv.exe" or "uv")
+	local executable = vim.fs.joinpath(destination, "uv")
 	if not usable_uv(executable) then
 		return nil, "The uv installer did not produce a usable native executable: " .. executable
 	end
@@ -546,9 +561,8 @@ function M.ensure(name)
 		if fs.fs_lstat(environment) then
 			table.insert(argv, "--reinstall")
 		end
-		if spec.dependency then
-			table.insert(argv, "--with")
-			table.insert(argv, spec.dependency.package .. "==" .. spec.dependency.version)
+		for _, dependency in ipairs(spec.dependencies or {}) do
+			vim.list_extend(argv, { "--with", dependency.package .. "==" .. dependency.version })
 		end
 		table.insert(argv, package)
 		local output, install_error, unknown_install = run(argv, { cwd = root, timeout = 60000 })
@@ -570,7 +584,9 @@ function M.ensure(name)
 		and current.ino == owned.ino
 		and current.dev == owned.dev
 	then
-		fs.fs_unlink(vim.fs.joinpath(lock, M.is_windows() and "install.ps1" or "install.sh"))
+		if not M.is_windows() then
+			fs.fs_unlink(vim.fs.joinpath(lock, "install.sh"))
+		end
 		fs.fs_rmdir(lock)
 	end
 	if not ok then

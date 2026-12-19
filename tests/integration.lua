@@ -9,7 +9,8 @@ end
 assert(#unavailable == 0, "Install private tools in the test profile: " .. table.concat(unavailable, ", "))
 
 local fixture = vim.fn.tempname()
-local root = vim.fn.has("win32") == 1 and fixture or fixture .. "/project | literal"
+local windows = vim.fn.has("win32") == 1
+local root = vim.fs.joinpath(fixture, windows and "project with spaces & unicode β" or "project | literal")
 vim.fn.mkdir(root .. "/.git", "p")
 local old_notify = vim.notify
 local errors, failures, passed = {}, {}, 0
@@ -61,7 +62,8 @@ end
 test("Python provider runs in the private environment", function()
 	local expected = require("custom.python").installed("provider")
 	assert(expected, "Provision with :UvToolsInstall provider first")
-	assert(vim.fn.py3eval('__import__("sys").executable') == expected)
+	local actual = vim.fn.py3eval('__import__("sys").executable')
+	assert(assert(vim.uv.fs_realpath(actual)) == assert(vim.uv.fs_realpath(expected)), actual)
 end)
 local project_python
 test("project Python requires trust before interpreter validation", function()
@@ -206,6 +208,18 @@ for _, case in ipairs(language_cases) do
 		elseif name == "cmake" then
 			assert(process and environment, "The CMake LSP did not launch its private executable")
 			assert(vim.fs.normalize(environment.UV_TOOL_DIR) == expected_tools)
+			local client = assert(vim.lsp.get_clients({ bufnr = buf, name = name })[1])
+			local response = assert(client:request_sync("textDocument/completion", {
+				textDocument = vim.lsp.util.make_text_document_params(buf),
+				position = { line = 0, character = 7 },
+			}, 10000, buf))
+			assert(not response.err, vim.inspect(response.err))
+			assert(
+				vim.iter(response.result.items):any(function(item)
+					return item.label == "cmake_minimum_required"
+				end),
+				"CMake did not supply built-in command completion"
+			)
 			if vim.uv.os_uname().sysname == "Linux" then
 				local proc = assert(io.open("/proc/" .. process.pid .. "/environ", "rb"))
 				local inherited = proc:read("*a")
@@ -268,78 +282,81 @@ test("JSONC formatting preserves comments", function()
 	assert(output:find("// comment", 1, true))
 	assert(output:find('"key": 1', 1, true))
 end)
-if vim.fn.has("win32") == 0 then
-	test("terminal clipboard uses live UTF-8 selections", function()
-		local previous = vim.g.clipboard
-		local previous_mouse = vim.o.mouse
-		local copied = {}
-		vim.g.clipboard = {
-			name = "test clipboard",
-			cache_enabled = 0,
-			copy = {
-				["+"] = function(lines, kind)
-					copied = { lines, kind }
-				end,
-				["*"] = function(lines, kind)
-					copied = { lines, kind }
-				end,
-			},
-			paste = {
-				["+"] = function()
-					return copied
-				end,
-				["*"] = function()
-					return copied
-				end,
-			},
-		}
-		vim.g.loaded_clipboard_provider = nil
-		vim.cmd("runtime autoload/provider/clipboard.vim")
-		local term = require("toggleterm.terminal").Terminal:new({
-			cmd = "printf 'alpha βeta gamma\\n'; sleep 10",
-			direction = "float",
-			close_on_exit = false,
-		})
-		local ok, err = pcall(function()
-			vim.o.mouse = "n"
-			term:open()
-			assert(vim.o.mouse == "a" and not vim.wo.wrap)
-			local callback, row
-			assert(vim.wait(3000, function()
-				for i, line in ipairs(vim.api.nvim_buf_get_lines(term.bufnr, 0, -1, false)) do
-					if line:find("alpha βeta gamma", 1, true) then
-						row = i
-						return true
-					end
-				end
-			end, 20), "Terminal fixture did not produce its UTF-8 output")
-			vim.cmd.stopinsert()
-			for _, map in ipairs(vim.api.nvim_buf_get_keymap(term.bufnr, "x")) do
-				if map.lhs == "y" then
-					callback = map.callback
+test("terminal clipboard uses live UTF-8 selections", function()
+	local previous = vim.g.clipboard
+	local previous_mouse = vim.o.mouse
+	local shell_flags = vim.o.shellcmdflag
+	local copied = {}
+	vim.g.clipboard = {
+		name = "test clipboard",
+		cache_enabled = 0,
+		copy = {
+			["+"] = function(lines, kind)
+				copied = { lines, kind }
+			end,
+			["*"] = function(lines, kind)
+				copied = { lines, kind }
+			end,
+		},
+		paste = {
+			["+"] = function()
+				return copied
+			end,
+			["*"] = function()
+				return copied
+			end,
+		},
+	}
+	vim.g.loaded_clipboard_provider = nil
+	vim.cmd("runtime autoload/provider/clipboard.vim")
+	local term = require("toggleterm.terminal").Terminal:new({
+		cmd = windows and [[chcp 65001 >nul & node -e "console.log('alpha \u03b2eta gamma')"]]
+			or "printf 'alpha βeta gamma\\n'; sleep 10",
+		direction = "float",
+		close_on_exit = false,
+	})
+	local ok, err = pcall(function()
+		if windows then
+			vim.o.shellcmdflag = "/d /s /c"
+		end
+		vim.o.mouse = "n"
+		term:open()
+		assert(vim.o.mouse == "a" and not vim.wo.wrap)
+		local callback, row
+		local found = vim.wait(5000, function()
+			for i, line in ipairs(vim.api.nvim_buf_get_lines(term.bufnr, 0, -1, false)) do
+				if line:find("alpha βeta gamma", 1, true) then
+					row = i
+					return true
 				end
 			end
-			assert(callback, "Terminal clipboard mapping is missing")
-			vim.api.nvim_win_set_cursor(0, { row, 6 })
-			vim.cmd.normal({ args = { "v3l" }, bang = true })
-			callback()
-			assert(copied[1][1] == "βeta")
-		end)
-		if term.job_id then
-			vim.fn.jobstop(term.job_id)
+		end, 20)
+		assert(found, vim.inspect(vim.api.nvim_buf_get_lines(term.bufnr, 0, -1, false)))
+		vim.cmd.stopinsert()
+		for _, map in ipairs(vim.api.nvim_buf_get_keymap(term.bufnr, "x")) do
+			if map.lhs == "y" then
+				callback = map.callback
+			end
 		end
-		term:close()
-		local restored_mouse = vim.o.mouse
-		vim.o.mouse = previous_mouse
-		vim.g.clipboard = previous
-		vim.g.loaded_clipboard_provider = nil
-		vim.cmd("runtime autoload/provider/clipboard.vim")
-		assert(ok, err)
-		assert(restored_mouse == "n")
+		assert(callback, "Terminal clipboard mapping is missing")
+		vim.api.nvim_win_set_cursor(0, { row, 6 })
+		vim.cmd.normal({ args = { "v3l" }, bang = true })
+		callback()
+		assert(copied[1][1] == "βeta")
 	end)
-else
-	print("SKIP POSIX UTF-8 terminal fixture on Windows")
-end
+	if term.job_id then
+		vim.fn.jobstop(term.job_id)
+	end
+	term:close()
+	local restored_mouse = vim.o.mouse
+	vim.o.mouse = previous_mouse
+	vim.o.shellcmdflag = shell_flags
+	vim.g.clipboard = previous
+	vim.g.loaded_clipboard_provider = nil
+	vim.cmd("runtime autoload/provider/clipboard.vim")
+	assert(ok, err)
+	assert(restored_mouse == "n")
+end)
 test("only registered terminals get the custom mappings", function()
 	local shell, shellcmdflag, mouse = vim.o.shell, vim.o.shellcmdflag, vim.o.mouse
 	local windows = vim.fn.has("win32") == 1

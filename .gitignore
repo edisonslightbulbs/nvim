@@ -75,6 +75,7 @@
 !/lua/plugins/telescope.lua
 !/lua/plugins/toggleterm.lua
 !/lua/plugins/treesitter.lua
+!/lua/plugins/windows_tools.lua
 !/spell/SOURCES.md
 !/spell/de.utf-8.spl
 !/spell/de.utf-8.sug
@@ -85,4 +86,6 @@
 !/tests/check.lua
 !/tests/integration.lua
 !/tests/run.lua
+!/utils/bootstrap.lua
+!/utils/bootstrap.ps1
 !/utils/choco-install.ps1

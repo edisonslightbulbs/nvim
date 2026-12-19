@@ -50,28 +50,74 @@ local ok, failure = xpcall(function()
 	end
 
 	-- Set the profile before init.lua loads Lazy, Mason or any tool consumers.
-	local result = vim.system({
+	local env = {
+		NVIM_APPNAME = "nvim",
+		XDG_CONFIG_HOME = vim.fs.joinpath(fixture, "config"),
+		XDG_DATA_HOME = data_home,
+		XDG_STATE_HOME = vim.fs.joinpath(fixture, "state"),
+		XDG_CACHE_HOME = vim.fs.joinpath(fixture, "cache"),
+		XDG_CONFIG_DIRS = vim.fs.joinpath(fixture, "config-system"),
+		XDG_DATA_DIRS = vim.fs.joinpath(fixture, "data-system"),
+		NEOVIM_NO_PROVISION = "1",
+	}
+	local command = {
 		vim.v.progpath,
 		"--headless",
 		"-u",
 		vim.fs.joinpath(config, "init.lua"),
 		"-i",
 		"NONE",
-		"+lua vim.schedule(function() local ok, err = xpcall(function() dofile('tests/"
-			.. suite
-			.. ".lua') end, debug.traceback); if not ok then vim.api.nvim_err_writeln(err); vim.cmd('cquit') end end)",
-	}, {
+	}
+	local test = "local ok, err = xpcall(function() dofile('tests/"
+		.. suite
+		.. ".lua') end, debug.traceback); if not ok then vim.api.nvim_err_writeln(err); vim.cmd('cquit') end"
+	if data_name == "nvim-data" and suite == "integration" then
+		-- ConPTY output is rendered with a UI attached, even without a physical console.
+		command[2] = "--embed"
+		env.NVIM_TEST_MESSAGES = vim.fs.joinpath(fixture, "messages")
+		table.insert(
+			command,
+			[[+lua vim.api.nvim_create_autocmd("VimLeavePre", { callback = function()
+			vim.fn.writefile(vim.split(vim.fn.execute("messages"), "\n", { plain = true }), vim.env.NVIM_TEST_MESSAGES, "a")
+		end })]]
+		)
+		local child = vim.fn.jobstart(command, { cwd = config, env = env, rpc = true })
+		assert(child > 0, "Could not start the Windows integration UI")
+		local attached, err = pcall(vim.rpcrequest, child, "nvim_ui_attach", 100, 30, { rgb = true })
+		if not attached then
+			vim.fn.jobstop(child)
+			vim.fn.jobwait({ child }, 3000)
+			error(err)
+		end
+		-- An unattended UI cannot acknowledge a prompt after scrolling messages.
+		local report = [[vim.o.more = false
+			print = function(...)
+				local message = table.concat(vim.tbl_map(tostring, { ... }), "\t")
+				vim.fn.writefile(vim.split(message, "\n", { plain = true }), vim.env.NVIM_TEST_MESSAGES, "a")
+			end
+		]]
+		vim.rpcnotify(child, "nvim_exec_lua", report .. test, {})
+		local status = vim.fn.jobwait({ child }, 300000)[1]
+		if status == -1 then
+			vim.fn.jobstop(child)
+			local stopped = vim.fn.jobwait({ child }, 3000)[1]
+			assert(stopped ~= -1, "The timed-out Windows integration UI did not stop")
+			print("Windows integration timed out")
+		end
+		if vim.fn.filereadable(env.NVIM_TEST_MESSAGES) == 1 then
+			print(table.concat(vim.fn.readfile(env.NVIM_TEST_MESSAGES), "\n"))
+		else
+			print("The Windows integration UI did not write its test messages")
+			status = 1
+		end
+		exit_code = status == 0 and 0 or 1
+		return
+	end
+
+	table.insert(command, "+lua vim.schedule(function() " .. test .. " end)")
+	local result = vim.system(command, {
 		cwd = config,
-		env = {
-			NVIM_APPNAME = "nvim",
-			XDG_CONFIG_HOME = vim.fs.joinpath(fixture, "config"),
-			XDG_DATA_HOME = data_home,
-			XDG_STATE_HOME = vim.fs.joinpath(fixture, "state"),
-			XDG_CACHE_HOME = vim.fs.joinpath(fixture, "cache"),
-			XDG_CONFIG_DIRS = vim.fs.joinpath(fixture, "config-system"),
-			XDG_DATA_DIRS = vim.fs.joinpath(fixture, "data-system"),
-			NEOVIM_NO_PROVISION = "1",
-		},
+		env = env,
 		text = true,
 		timeout = 300000,
 	}):wait()

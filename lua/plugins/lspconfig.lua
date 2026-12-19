@@ -203,6 +203,12 @@ vim.lsp.config("cmake", {
 		if not executable then
 			error("cmake: " .. (err or "the editor-owned language server is unavailable"), 0)
 		end
+		cfg.init_options = vim.tbl_extend("keep", cfg.init_options or {}, {
+			cmakeExecutable = assert(
+				python_tools.tool_sibling(executable, "cmake"),
+				"cmake: the editor-owned CMake executable is unavailable"
+			),
+		})
 		return start_server({ executable }, dispatchers, cfg, python_tools.tool_env(cfg.cmd_env))
 	end,
 	root_dir = git_root_dir,

@@ -49,9 +49,13 @@ local function unavailable()
 	return require("plugins.treesitter").lock_error()
 end
 
-local function refresh(upgrade)
+local function refresh(upgrade, complete)
 	local blocked = unavailable()
 	if blocked then
+		if complete then
+			complete(false, blocked)
+			return
+		end
 		vim.notify(blocked, vim.log.levels.WARN)
 		return
 	end
@@ -63,10 +67,12 @@ local function refresh(upgrade)
 	local lock = vim.fs.joinpath(root, ".nvim-formatter-refresh")
 	local acquired, lock_error = vim.uv.fs_mkdir(lock, 448)
 	if not acquired then
-		vim.notify(
-			"Could not acquire the formatter refresh lock " .. lock .. ": " .. tostring(lock_error),
-			vim.log.levels.WARN
-		)
+		local message = "Could not acquire the Mason refresh lock " .. lock .. ": " .. tostring(lock_error)
+		if complete then
+			complete(false, message)
+		else
+			vim.notify(message, vim.log.levels.WARN)
+		end
 		return
 	end
 	local owned = vim.uv.fs_lstat(lock)
@@ -111,7 +117,12 @@ local function refresh(upgrade)
 			table.insert(failures, "Formatter refresh lock ownership changed: " .. lock)
 		end
 		active = nil
-		if run.expired then
+		if complete then
+			if run.expired then
+				table.insert(failures, 1, run.phase .. " exceeded the operation deadline.")
+			end
+			complete(#failures == 0, table.concat(failures, "\n"))
+		elseif run.expired then
 			local detail = #failures > 0 and ("\n" .. table.concat(failures, "\n")) or ""
 			vim.notify(
 				"The timed-out refresh callback returned. Inspect any retained locks before retrying." .. detail,
@@ -142,7 +153,13 @@ local function refresh(upgrade)
 	end
 
 	local function verify(name)
-		local ok, err = pcall(formatter_error, name, registry, root)
+		local ok, err = pcall(function()
+			if vim.tbl_contains(managed_tools, name) then
+				return formatter_error(name, registry, root)
+			elseif not registry.is_installed(name) then
+				return name .. ": Mason did not retain the installation."
+			end
+		end)
 		if not ok or err then
 			table.insert(failures, tostring(err))
 		end
@@ -168,18 +185,21 @@ local function refresh(upgrade)
 	end
 
 	local wanted = {}
-	for _, name in ipairs(managed_tools) do
+	local function add(name)
 		if upgrade or not registry.is_installed(name) then
 			table.insert(wanted, name)
 		else
 			verify(name)
 		end
 	end
-	if #wanted == 0 then
+	for _, name in ipairs(managed_tools) do
+		add(name)
+	end
+	if #wanted == 0 and not complete then
 		refresh_parsers()
 		return
 	end
-	if not upgrade then
+	if not upgrade and not complete then
 		local stamp = vim.uv.fs_stat(mason_stamp)
 		if stamp and os.time() - stamp.mtime.sec < 24 * 60 * 60 then
 			table.insert(failures, "Missing Mason formatters (startup retry deferred): " .. table.concat(wanted, ", "))
@@ -271,6 +291,16 @@ local function refresh(upgrade)
 			end
 			registry_pending = false
 			if success then
+				if complete then
+					local mapping = require("mason-lspconfig").get_mappings().lspconfig_to_package
+					for _, server in ipairs(require("functions.package_requirements").mason_servers) do
+						if mapping[server] then
+							add(mapping[server])
+						else
+							table.insert(failures, "No Mason package for language server " .. server)
+						end
+					end
+				end
 				install(1)
 			else
 				table.insert(failures, "Mason registry: " .. tostring(result))
@@ -283,6 +313,21 @@ local function refresh(upgrade)
 		table.insert(failures, "Mason registry: " .. tostring(err))
 		refresh_parsers()
 	end
+end
+
+function packages.provision()
+	assert(vim.env.NEOVIM_NO_PROVISION ~= "1", "Provisioning is disabled for this profile")
+	local ready, detail
+	refresh(false, function(success, message)
+		ready, detail = success, message
+	end)
+	assert(
+		vim.wait(budget_ms + 1000, function()
+			return ready ~= nil
+		end, 50),
+		"Mason or Tree-sitter did not settle. Inspect any retained locks before retrying."
+	)
+	assert(ready, detail)
 end
 
 function packages.update()

@@ -1,5 +1,6 @@
 local M = {}
 local uv = vim.uv
+local windows = vim.fn.has("win32") == 1
 local command_timeout = 120000
 local manager_url = "https://github.com/folke/lazy.nvim.git"
 local data = vim.fn.stdpath("data")
@@ -28,7 +29,8 @@ function M.lock_error()
 			.. setup_lock
 			.. ". "
 			.. (
-				entry and "Allow the active writer to settle; inspect a retained lock before recovery." or tostring(err)
+				entry and "Allow the active writer to settle; inspect a retained lock before recovery."
+				or tostring(err)
 			)
 	end
 end
@@ -63,7 +65,8 @@ local function run(path, argv, allow_failure)
 end
 
 local function git(path, args, allow_failure)
-	return run(path, vim.list_extend({ "git" }, args), allow_failure)
+	local argv = windows and { "git", "-c", "core.longpaths=true" } or { "git" }
+	return run(path, vim.list_extend(argv, args), allow_failure)
 end
 
 local function read_pins(path)
@@ -165,7 +168,7 @@ local function prepare_checkout(name, spec, pin, offline)
 	assert(not offline, "Plugin missing in the provisioned profile: " .. path)
 	local staging = assert(uv.fs_mkdtemp(vim.fs.joinpath(data, "plugin-stage-XXXXXX")))
 	local ok, err = pcall(function()
-		git(data, {
+		local args = {
 			"clone",
 			"--no-checkout",
 			"--filter=blob:none",
@@ -173,11 +176,15 @@ local function prepare_checkout(name, spec, pin, offline)
 			"origin",
 			"-c",
 			"core.autocrlf=false",
-			spec.url,
-			staging,
-		})
+		}
+		if windows then
+			vim.list_extend(args, { "-c", "core.longpaths=true" })
+		end
+		vim.list_extend(args, { spec.url, staging })
+		git(data, args)
 		-- Check out the selected commit before this directory can enter a Lazy scan.
 		set_revision(staging, pin, spec.submodules)
+		verify_checkout(staging, spec.url)
 		assert(not stat(path), "The plugin path appeared during acquisition: " .. path)
 		assert(uv.fs_rename(staging, path))
 	end)
@@ -224,6 +231,12 @@ end
 
 function M.build_luasnip(plugin)
 	local revision = git(plugin.dir, { "rev-parse", "HEAD" })
+	local argv = { "make", "PROJECT_ROOT=.", "CFLAGS=-I../lua51_include -O2 -fPIC", "install_jsregexp" }
+	if windows then
+		local bin = vim.fs.dirname(vim.fs.normalize(assert(uv.fs_realpath(vim.v.progpath))))
+		assert(stat(vim.fs.joinpath(bin, "lua51.dll")), "LuaSnip requires Neovim's lua51.dll in " .. bin)
+		vim.list_extend(argv, { "-B", "CC=gcc", "NEOVIM_BIN_PATH=" .. bin })
+	end
 	vim.fn.mkdir(vim.fs.dirname(luasnip_build_receipt), "p")
 	-- Invalidate the previous receipt before replacing its artifacts.
 	assert(
@@ -232,7 +245,7 @@ function M.build_luasnip(plugin)
 	)
 	-- Both bundled Makefiles build from deps/jsregexp* and take CFLAGS.
 	-- Relative paths avoid the unquoted absolute include path in the parent Makefile.
-	run(plugin.dir, { "make", "PROJECT_ROOT=.", "CFLAGS=-I../lua51_include -O2 -fPIC", "install_jsregexp" })
+	run(plugin.dir, argv)
 	assert(luasnip_artifacts(plugin.dir), "LuaSnip's regex build did not produce the expected artifacts")
 	assert(git(plugin.dir, { "rev-parse", "HEAD" }) == revision, "LuaSnip's checkout changed during its regex build")
 	assert(
@@ -370,6 +383,9 @@ function M.setup(specs, options)
 	local ok, err = xpcall(function()
 		local parser_error = require("plugins.treesitter").lock_error()
 		assert(not parser_error, parser_error)
+		if windows then
+			require("plugins.windows_tools").setup(run, offline)
+		end
 		local names = vim.tbl_keys(sources)
 		table.sort(names)
 		for _, name in ipairs(names) do

@@ -1,5 +1,5 @@
 assert(vim.env.NEOVIM_NO_PROVISION == "1", "Run with tests/run.lua and an isolated profile")
-local root = vim.fn.tempname()
+local root = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(root, "p")
 local failures, passed = {}, 0
 local original_notify = vim.notify
@@ -93,6 +93,20 @@ test("all configured language servers enabled", function()
 		assert(vim.tbl_contains(enabled, name), name .. " is disabled")
 	end
 end)
+test("Neoconf displays the current project's settings", function()
+	local project = root .. "/neoconf project"
+	vim.fn.mkdir(project, "p")
+	vim.fn.writefile({ '{"bootstrap_fixture":true}' }, project .. "/.neoconf.json")
+	vim.cmd.edit(vim.fn.fnameescape(project .. "/source.txt"))
+	local parent = vim.api.nvim_get_current_win()
+	vim.cmd.Neoconf("show")
+	local popup = vim.api.nvim_get_current_win()
+	local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+	if popup ~= parent then
+		vim.api.nvim_set_current_win(parent)
+	end
+	assert(popup ~= parent and text:find("bootstrap_fixture = true", 1, true), text)
+end)
 test("completion sources installed and registered", function()
 	local sources = {}
 	for _, source in pairs(require("cmp").core.sources) do
@@ -102,6 +116,12 @@ test("completion sources installed and registered", function()
 	for _, name in ipairs({ "path", "buffer", "nvim_lua", "luasnip" }) do
 		assert(sources[name], name)
 	end
+end)
+test("LuaSnip's pinned native regex matches repeatedly", function()
+	local compile = assert(require("luasnip.util.jsregexp"), "Could not load LuaSnip's native regex")
+	local match = assert(compile("c(at)", "g"))
+	eq(#match("cat dog cat"), 2)
+	eq(#match("dog"), 0)
 end)
 test("safe save uses current buffer by default", function()
 	local path = edit("save.txt", { "before" })
@@ -400,13 +420,14 @@ test("file helpers preserve existing destinations and support spaces", function(
 	eq(vim.fn.readfile(dest), { "source" })
 	assert(config.file.permissions(dest))
 end)
-test("Cwd and tree mappings support spaces and command delimiters", function()
+test("Cwd and tree mappings support special paths", function()
 	local previous = vim.fn.getcwd()
-	local directory = root .. "/directory with spaces | text"
+	local name = vim.fn.has("win32") == 1 and "directory with spaces & text" or "directory with spaces | text"
+	local directory = vim.fs.joinpath(root, name)
 	vim.fn.mkdir(directory, "p")
 	local ok, err = pcall(function()
 		vim.api.nvim_cmd({ cmd = "Cwd", args = { directory } }, {})
-		eq(vim.fn.getcwd(), directory)
+		eq(vim.fs.normalize(vim.fn.getcwd()), directory)
 		assert(require("nvim-tree.api").tree.is_visible())
 		require("nvim-tree.api").tree.close()
 	end)

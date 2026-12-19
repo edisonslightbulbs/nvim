@@ -4,7 +4,6 @@ local pins = require("plugins.pins")
 pins.setup({
 	-- enhancements
 	"folke/which-key.nvim", -- Display possible keybindings
-	{ "folke/neoconf.nvim", cmd = "Neoconf" }, -- Configuration GUI for Neovim
 
 	-- theme
 	{
@@ -257,7 +256,16 @@ pins.setup({
 	},
 
 	-- Mason core
-	{ "mason-org/mason.nvim", version = "^2.0.0", config = true },
+	{
+		"mason-org/mason.nvim",
+		version = "^2.0.0",
+		config = function()
+			require("mason").setup()
+			if vim.fn.has("win32") == 1 then
+				require("plugins.windows_tools").setup_mason()
+			end
+		end,
+	},
 
 	-- Mason → LSP bridge
 	{
@@ -271,6 +279,7 @@ pins.setup({
 	{
 		"neovim/nvim-lspconfig",
 		dependencies = {
+			{ "folke/neoconf.nvim", opts = { live_reload = false } }, -- Keep vim.lsp.config as the settings owner.
 			"mason-org/mason.nvim",
 			"mason-org/mason-lspconfig.nvim",
 			"hrsh7th/cmp-nvim-lsp",
