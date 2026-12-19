@@ -36,30 +36,6 @@ local function zsh_term()
 	return vim.o.shell
 end
 
-function _G.toggle_toggleterm_float()
-	local cwd
-	if vim.bo.buftype ~= "terminal" then
-		local filename = vim.api.nvim_buf_get_name(0)
-		cwd = filename ~= "" and vim.fs.dirname(filename) or vim.fn.getcwd()
-	end
-	-- Pass the directory as data, not an Ex-command string containing user paths.
-	toggleterm.toggle(1, nil, cwd, "float")
-end
-
--- Ctrl-O toggles open/close from any editor mode (including insert)
-vim.keymap.set({ "n", "i", "v", "x", "s", "o" }, "<c-o>", function()
-	_G.toggle_toggleterm_float()
-end, { noremap = true, silent = true })
-
--- Ctrl-O toggles open/close even from command-line mode
-vim.keymap.set("c", "<c-o>", function()
-	_G.toggle_toggleterm_float()
-end, { noremap = true, silent = true })
-
--- Ctrl-O toggles open/close from terminal-mode as well.
--- Neovim requires leaving terminal-mode (<C-\><C-n>) before running commands.
-vim.keymap.set("t", "<c-o>", [[<C-\><C-n><cmd>lua toggle_toggleterm_float()<CR>]], { noremap = true, silent = true })
-
 -- ToggleTerm mouse + clipboard:
 -- Neovim must own the mouse to keep selection bounded to the floating window.
 -- Provide fast copy-to-clipboard from visual selection inside ToggleTerm.

@@ -85,9 +85,9 @@ local function start_server(command, dispatchers, cfg, env)
 	})
 end
 
-local function command_for(package_name, command, npm_name, env)
+local function command_for(package_name, command, npm_name)
 	if python_tools.is_windows() then
-		local argv, err = mason_command.windows(package_name, command, npm_name, env)
+		local argv, err = mason_command.windows(package_name, command, npm_name)
 		if not argv then
 			error(err, 0)
 		end
@@ -179,7 +179,7 @@ vim.lsp.config("pyright", {
 		-- This is the client's resolved configuration, not a shared global setting.
 		cfg.settings.python.pythonPath = interpreter
 		local env = python_tools.tool_env(cfg.cmd_env)
-		local command = command_for("pyright", "pyright-langserver", "pyright", env)
+	local command = command_for("pyright", "pyright-langserver", "pyright")
 		if not python_tools.is_windows() then
 			command[1] = vim.fs.joinpath(require("mason.settings").current.install_root_dir, "bin", command[1])
 		end
@@ -228,7 +228,7 @@ if python_tools.is_windows() then
 	local function use_native_server(server, package_name, command, npm_name)
 		vim.lsp.config(server, {
 			cmd = function(dispatchers, cfg)
-				local argv = command_for(package_name, command, npm_name, cfg.cmd_env)
+				local argv = command_for(package_name, command, npm_name)
 				if npm_name then
 					table.insert(argv, "--stdio")
 				end

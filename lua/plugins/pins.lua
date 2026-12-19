@@ -152,10 +152,48 @@ local function set_revision(path, pin, submodules)
 	assert(git(path, { "rev-parse", "HEAD" }) == pin.commit, "Plugin did not reach its pin: " .. path)
 end
 
-local function prepare_checkout(name, spec, pin, offline)
+local function read_ref(path)
+	local entry = stat(path)
+	if entry and entry.type == "file" and entry.size <= 256 then
+		local lines = vim.fn.readfile(path, "", 2)
+		if #lines == 1 then
+			return lines[1]
+		end
+	end
+end
+
+local function at_pinned_head(path, pin)
+	local git_dir = vim.fs.joinpath(path, ".git")
+	local entry = stat(git_dir)
+	if not entry or entry.type ~= "directory" then
+		return false
+	end
+	for _, directory in ipairs({ "objects", "refs" }) do
+		local metadata = stat(vim.fs.joinpath(git_dir, directory))
+		if not metadata or metadata.type ~= "directory" then
+			return false
+		end
+	end
+	local head = read_ref(vim.fs.joinpath(git_dir, "HEAD"))
+	if head == pin.commit then
+		return true
+	end
+	-- The authored branches use simple names. Git handles other ref layouts.
+	if pin.branch:match("^[%w_%-][%w_.%-]*$") and head == "ref: refs/heads/" .. pin.branch then
+		return read_ref(vim.fs.joinpath(git_dir, "refs", "heads", pin.branch)) == pin.commit
+	end
+	return false
+end
+
+local function prepare_checkout(name, spec, pin, offline, provision)
 	local path = vim.fs.joinpath(root, name)
 	assert(not stat(path .. ".cloning"), "Inspect the preserved partial clone at " .. path)
-	if stat(path) then
+	local entry = stat(path)
+	if entry then
+		-- Full worktree checks precede provisioning and Lazy operations that can write.
+		if not provision and entry.type == "directory" and at_pinned_head(path, pin) then
+			return path
+		end
 		verify_checkout(path, spec.url)
 		if git(path, { "rev-parse", "HEAD" }) == pin.commit then
 			return path
@@ -271,6 +309,7 @@ local function prepare_build(name, spec, path, pin, offline)
 	if recorded == pin.commit and luasnip_artifacts(path) then
 		return
 	end
+	verify_checkout(path, spec.url)
 	spec.build({ name = name, dir = path })
 end
 
@@ -367,6 +406,7 @@ end
 
 function M.setup(specs, options)
 	local offline = vim.env.NEOVIM_NO_PROVISION == "1"
+	local provision = vim.env.NEOVIM_EXPLICIT_PROVISION == "1"
 	local pins, lines = read_pins(authored_lock)
 	local sources = { ["lazy.nvim"] = { url = manager_url } }
 	authored_sources(specs, sources)
@@ -384,13 +424,13 @@ function M.setup(specs, options)
 		local parser_error = require("plugins.treesitter").lock_error()
 		assert(not parser_error, parser_error)
 		if windows then
-			require("plugins.windows_tools").setup(run, offline)
+			require("plugins.windows_tools").setup(provision and not offline and run or nil, offline)
 		end
 		local names = vim.tbl_keys(sources)
 		table.sort(names)
 		for _, name in ipairs(names) do
 			local spec, pin = sources[name], pins[name]
-			local path = prepare_checkout(name, spec, pin, offline)
+			local path = prepare_checkout(name, spec, pin, offline, provision)
 			prepare_build(name, spec, path, pin, offline)
 		end
 		vim.opt.rtp:prepend(vim.fs.joinpath(root, "lazy.nvim"))
@@ -432,7 +472,7 @@ function M.setup(specs, options)
 
 		options.root = root
 		options.lockfile = runtime_lock
-		if vim.env.NEOVIM_EXPLICIT_PROVISION == "1" then
+		if provision then
 			options.local_spec = false
 		end
 		-- Rebuild package specs from the pinned checkouts, not an earlier upgrade candidate.

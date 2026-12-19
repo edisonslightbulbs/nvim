@@ -12,9 +12,9 @@ git clone https://github.com/edisonslightbulbs/nvim.git "$env:LOCALAPPDATA\nvim"
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$env:LOCALAPPDATA\nvim\utils\bootstrap.ps1"
 ```
 
-The script uses a compatible Neovim or installs a private copy and prints its
-launch command. Missing tools go into Neovim's data directory, without changing
-system `PATH` or requiring administrator rights.
+Bootstrap uses compatible Neovim or installs a private copy and prints its
+launch command. It installs missing tools under Neovim's data directory without
+administrator rights or system `PATH` changes.
 
 **Ubuntu:** Put the checkout at `stdpath('config')` (normally `~/.config/nvim`).
 Use Neovim 0.11.3–0.11.x, Git, curl, tar, unzip, Node.js/npm, ripgrep, jq, a C

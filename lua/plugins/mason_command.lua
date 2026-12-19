@@ -1,4 +1,5 @@
 local M = {}
+local native_executable = require("functions.os").native_executable
 
 local function package_file(directory, relative)
 	if type(relative) ~= "string" then
@@ -23,7 +24,7 @@ end
 
 -- Mason creates .cmd launchers for all Windows packages. Use the receipt's
 -- actual binary, or the named npm package's entry point with native Node.
-function M.windows(package_name, command, npm_name, env)
+function M.windows(package_name, command, npm_name)
 	local root = require("mason.settings").current.install_root_dir
 	local directory = vim.uv.fs_realpath(vim.fs.joinpath(root, "packages", package_name))
 	local err = ("%s: missing native Mason entry point; repair %s in :Mason"):format(command, package_name)
@@ -45,14 +46,8 @@ function M.windows(package_name, command, npm_name, env)
 			return nil, err
 		end
 		local node = vim.fn.exepath("node.exe")
-		if node == "" or vim.fn.executable(node) ~= 1 then
+		if not native_executable(node) then
 			return nil, command .. ": native Windows Node.js is unavailable"
-		end
-		local ok, result = pcall(function()
-			return vim.system({ node, "-p", "process.platform" }, { env = env, text = true }):wait(10000)
-		end)
-		if not ok or result.code ~= 0 or (result.stdout or ""):gsub("%s+$", "") ~= "win32" then
-			return nil, command .. ": Node.js failed its native Windows runtime check"
 		end
 		return { node, entry }
 	end

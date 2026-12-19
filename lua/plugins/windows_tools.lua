@@ -166,20 +166,24 @@ function M.setup(run, offline)
 			return vim.fn.exepath(exe) ~= ""
 		end) then
 			local destination = vim.fs.joinpath(root, tool.name)
-			if not ready(destination, tool) then
-				assert(not offline, "Missing " .. tool.name .. " in the provisioned Windows profile")
+			local available = ready(destination, tool)
+			assert(available or not offline, "Missing " .. tool.name .. " in the provisioned Windows profile")
+			if not available and run then
 				assert(
 					vim.uv.os_uname().machine == "x86_64",
 					"Install " .. tool.name .. " for this Windows architecture on PATH"
 				)
 				install(root, destination, tool, run)
+				available = true
 			end
-			local bin = bin_dir(destination, tool)
-			if tool.bin then
-				-- Keep the compiler bundle's Unix utilities behind native Windows tools.
-				vim.env.PATH = vim.env.PATH .. ";" .. bin
-			else
-				vim.env.PATH = bin .. ";" .. vim.env.PATH
+			if available then
+				local bin = bin_dir(destination, tool)
+				if tool.bin then
+					-- Keep the compiler bundle's Unix utilities behind native Windows tools.
+					vim.env.PATH = vim.env.PATH .. ";" .. bin
+				else
+					vim.env.PATH = bin .. ";" .. vim.env.PATH
+				end
 			end
 		end
 	end

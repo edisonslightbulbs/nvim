@@ -1,5 +1,3 @@
-require("telescope").setup({})
-
 local function options()
 	return {
 		cwd = config.git.root(),

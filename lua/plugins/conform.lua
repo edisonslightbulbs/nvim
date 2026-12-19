@@ -120,9 +120,3 @@ vim.api.nvim_create_user_command("Format", function(args)
 		range = range,
 	})
 end, { range = true })
-
-local map = vim.api.nvim_set_keymap
-local opts = { noremap = true, silent = true }
-
-map("n", "<leader>i", ":Format<CR>", opts)
-map("x", "<leader>i", ":Format<CR>", opts)

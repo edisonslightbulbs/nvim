@@ -3,7 +3,7 @@ local pins = require("plugins.pins")
 
 pins.setup({
 	-- enhancements
-	"folke/which-key.nvim", -- Display possible keybindings
+	{ "folke/which-key.nvim", event = "VeryLazy", cmd = "WhichKey" }, -- Display possible keybindings
 
 	-- theme
 	{
@@ -26,6 +26,7 @@ pins.setup({
 
 	{
 		"echasnovski/mini.nvim",
+		lazy = true,
 		version = false,
 		config = function()
 			require("mini.icons").setup()
@@ -56,17 +57,30 @@ pins.setup({
 	},
 	{
 		"nvim-telescope/telescope.nvim", -- Fuzzy finder
+		cmd = "Telescope",
 		dependencies = {
 			"nvim-lua/plenary.nvim",
 		},
-		config = function()
+		init = function()
 			require("plugins.telescope")
 		end,
+		config = true,
 	},
 
 	-- terminal integration
 	{
 		"akinsho/toggleterm.nvim", -- Toggle terminal in Neovim
+		cmd = {
+			"ToggleTerm",
+			"ToggleTermToggleAll",
+			"ToggleTermSendVisualLines",
+			"ToggleTermSendVisualSelection",
+			"ToggleTermSendCurrentLine",
+			"ToggleTermSetName",
+			"TermExec",
+			"TermNew",
+			"TermSelect",
+		},
 		config = function()
 			require("plugins.toggleterm")
 		end,
@@ -78,6 +92,7 @@ pins.setup({
 	-- formatting and editing
 	{
 		"stevearc/conform.nvim", -- Autoformatting support
+		cmd = { "Format", "ConformInfo" },
 		dependencies = { "mason-org/mason.nvim" },
 		config = function()
 			require("plugins.conform")
@@ -292,6 +307,7 @@ pins.setup({
 	-- Snippets
 	{
 		"L3MON4D3/LuaSnip", -- Snippet engine
+		cmd = { "LuaSnipUnlinkCurrent", "LuaSnipListAvailable" },
 		build = pins.build_luasnip,
 		dependencies = { "rafamadriz/friendly-snippets" },
 		config = function()
@@ -302,6 +318,8 @@ pins.setup({
 	-- Autocompletion engine
 	{
 		"hrsh7th/nvim-cmp", -- Autocompletion
+		event = { "InsertEnter", "CmdlineEnter" },
+		cmd = "CmpStatus",
 		dependencies = {
 			"hrsh7th/cmp-path", -- Completion for file paths
 			"hrsh7th/cmp-buffer", -- Completion for text within buffers
@@ -339,12 +357,10 @@ pins.setup({
 	},
 
 	-- LSP and completion extensions
-	"onsails/lspkind.nvim", -- Adds icons to completion
 	"nvim-lua/lsp-status.nvim", -- LSP status in the status line
-	"rafamadriz/friendly-snippets", -- Predefined snippets for various languages
 
 	-- Lua utilities
-	"dstein64/vim-startuptime", -- Measure startup time
+	{ "dstein64/vim-startuptime", cmd = "StartupTime" }, -- Measure startup time
 }, {
 	rocks = { enabled = false }, -- None of these plugins needs LuaRocks.
 	performance = { rtp = { paths = curated_spell and { curated_spell } or {} } },

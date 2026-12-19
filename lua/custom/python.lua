@@ -1,6 +1,7 @@
 -- Editor-owned Python tools. Project environments are resolved, never modified.
 local M = {}
 local fs = vim.uv or vim.loop
+local native_binary = require("functions.os").native_executable
 local root = vim.fs.joinpath(vim.fn.stdpath("data"), "uv-tools")
 local uv_version = "0.13.9"
 local python_version = "3.12"
@@ -69,31 +70,6 @@ local function within(path, directory)
 	local value = normalized(path)
 	local parent = normalized(directory)
 	return value == parent or value:sub(1, #parent + 1) == parent .. "/"
-end
-
-local function native_binary(path)
-	if type(path) ~= "string" or path == "" or vim.fn.executable(path) ~= 1 then
-		return false
-	end
-	if not path:match("^/") and not path:match("^%a:[/\\]") and not path:match("^\\\\") then
-		return false
-	end
-	local descriptor = fs.fs_open(path, "r", 0)
-	if not descriptor then
-		return false
-	end
-	local header = fs.fs_read(descriptor, 4, 0)
-	fs.fs_close(descriptor)
-	if M.is_windows() then
-		return type(header) == "string" and header:sub(1, 2) == "MZ"
-	end
-	if vim.fn.has("macunix") == 1 then
-		return header == "\207\250\237\254"
-			or header == "\254\237\250\207"
-			or header == "\202\254\186\190"
-			or header == "\190\186\254\202"
-	end
-	return header == "\127ELF"
 end
 
 local function child_env(overrides)

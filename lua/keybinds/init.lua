@@ -13,6 +13,20 @@ map("n", "<leader>mr", ":RenderMarkdown toggle<CR>", opts) -- markdown render
 
 -- packages
 vim.keymap.set("n", "<leader>pu", config.packages.update, { desc = "Refresh formatters and parsers" })
+vim.keymap.set({ "n", "x" }, "<leader>i", ":Format<CR>", opts)
+
+function _G.toggle_toggleterm_float()
+	local cwd
+	if vim.bo.buftype ~= "terminal" then
+		local filename = vim.api.nvim_buf_get_name(0)
+		cwd = filename ~= "" and vim.fs.dirname(filename) or vim.fn.getcwd()
+	end
+	-- Keep the directory out of the Ex command line.
+	require("toggleterm").toggle(1, nil, cwd, "float")
+end
+
+vim.keymap.set({ "n", "i", "x", "s", "o", "c" }, "<c-o>", _G.toggle_toggleterm_float, opts)
+map("t", "<c-o>", [[<C-\><C-n><cmd>lua toggle_toggleterm_float()<CR>]], opts)
 
 -- yanking
 map("", "<leader><ENTER>", '"k', opts) -- yank into k (all modes)
